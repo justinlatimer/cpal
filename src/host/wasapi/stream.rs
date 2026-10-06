@@ -22,6 +22,7 @@ use crate::{
     StreamConfig, StreamInstant, StreamTimestamp,
     host::{ErrorCallbackArc, emit_error, equilibrium::fill_equilibrium, latch::Latch},
     traits::StreamTrait,
+    wasapi_thread_setup::{current_thread_setup, run_with_thread_setup},
 };
 
 /// Returns the current default audio endpoint for `flow`, or `None` if none exists.
@@ -370,11 +371,14 @@ impl Stream {
         let mut latch = Latch::new();
         let waiter = latch.waiter();
 
+        let setup = current_thread_setup();
         let thread = thread::Builder::new()
             .name("cpal_wasapi_in".to_owned())
             .spawn(move || {
                 waiter.wait();
-                run_input(run_context, &mut data_callback, &error_callback)
+                run_with_thread_setup(setup, |custom| {
+                    run_input(run_context, &mut data_callback, &error_callback, custom)
+                });
             })
             .map_err(|e| {
                 Error::with_message(
@@ -446,11 +450,14 @@ impl Stream {
         let mut latch = Latch::new();
         let waiter = latch.waiter();
 
+        let setup = current_thread_setup();
         let thread = thread::Builder::new()
             .name("cpal_wasapi_out".to_owned())
             .spawn(move || {
                 waiter.wait();
-                run_output(run_context, &mut data_callback, &error_callback)
+                run_with_thread_setup(setup, |custom| {
+                    run_output(run_context, &mut data_callback, &error_callback, custom)
+                });
             })
             .map_err(|e| {
                 Error::with_message(
@@ -684,13 +691,16 @@ fn run_input(
     mut run_ctxt: RunContext,
     data_callback: &mut dyn FnMut(&Data, &CallbackInfo),
     error_callback: &ErrorCallbackArc,
+    _custom_thread_setup: bool,
 ) {
     #[cfg(feature = "realtime")]
-    if let Err(err) = boost_current_thread_priority(
-        run_ctxt.stream.period_frames,
-        run_ctxt.stream.config.sample_rate,
-    ) {
-        emit_error(error_callback, err);
+    if !_custom_thread_setup {
+        if let Err(err) = boost_current_thread_priority(
+            run_ctxt.stream.period_frames,
+            run_ctxt.stream.config.sample_rate,
+        ) {
+            emit_error(error_callback, err);
+        }
     }
 
     let stream = &run_ctxt.stream;
@@ -728,13 +738,16 @@ fn run_output(
     mut run_ctxt: RunContext,
     data_callback: &mut dyn FnMut(&mut Data, &CallbackInfo),
     error_callback: &ErrorCallbackArc,
+    _custom_thread_setup: bool,
 ) {
     #[cfg(feature = "realtime")]
-    if let Err(err) = boost_current_thread_priority(
-        run_ctxt.stream.period_frames,
-        run_ctxt.stream.config.sample_rate,
-    ) {
-        emit_error(error_callback, err);
+    if !_custom_thread_setup {
+        if let Err(err) = boost_current_thread_priority(
+            run_ctxt.stream.period_frames,
+            run_ctxt.stream.config.sample_rate,
+        ) {
+            emit_error(error_callback, err);
+        }
     }
 
     // The clock frequency is constant for the stream's lifetime.

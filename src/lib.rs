@@ -240,6 +240,9 @@ mod sample_format;
 mod timestamp;
 pub mod traits;
 
+#[cfg(any(target_os = "windows", test))]
+pub mod wasapi_thread_setup;
+
 /// Iterator of devices wrapped in a filter to only include certain device types
 pub type DevicesFiltered<I> = std::iter::Filter<I, fn(&<I as Iterator>::Item) -> bool>;
 
